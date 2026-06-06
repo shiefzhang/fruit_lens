@@ -1,0 +1,51 @@
+plugins {
+    id "com.android.application"
+}
+
+def localProperties = new Properties()
+def localPropertiesFile = rootProject.file("local.properties")
+if (localPropertiesFile.exists()) {
+    localPropertiesFile.withInputStream { localProperties.load(it) }
+}
+def sampleUploadUrl = project.findProperty("sampleUploadUrl")
+        ?: localProperties.getProperty("sampleUploadUrl",
+        project.findProperty("durianSampleUploadUrl")
+                ?: localProperties.getProperty("durianSampleUploadUrl", ""))
+def sampleUploadToken = project.findProperty("sampleUploadToken")
+        ?: localProperties.getProperty("sampleUploadToken",
+        project.findProperty("durianSampleUploadToken")
+                ?: localProperties.getProperty("durianSampleUploadToken", ""))
+
+android {
+    namespace "com.example.seldurian"
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.example.seldurian"
+        minSdk 26
+        targetSdk 35
+        versionCode 2
+        versionName "1.1.0"
+        buildConfigField "String", "SAMPLE_UPLOAD_URL", "\"${sampleUploadUrl}\""
+        buildConfigField "String", "SAMPLE_UPLOAD_TOKEN", "\"${sampleUploadToken}\""
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    applicationVariants.all { variant ->
+        variant.outputs.all {
+            outputFileName = "SelDurian-${variant.name}-${variant.versionName}.apk"
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation "androidx.core:core:1.15.0"
+}

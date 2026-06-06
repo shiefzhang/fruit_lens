@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>镜择佳榴 / FruitLens</title>
+  <style>
+    :root {
+      --ink: #162117;
+      --muted: #5e6c61;
+      --green: #1b7f45;
+      --green-soft: #e7f3dc;
+      --blue: #2367b2;
+      --blue-soft: #eaf3ff;
+      --gold: #f5c44b;
+      --paper: #f7f5ea;
+      --line: #dfe6da;
+      --card: #ffffff;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--paper);
+      color: var(--ink);
+      line-height: 1.65;
+    }
+    main { max-width: 1080px; margin: 0 auto; padding: 32px 18px 56px; }
+    .hero {
+      display: grid;
+      grid-template-columns: minmax(0, 1.35fr) minmax(220px, .65fr);
+      gap: 22px;
+      align-items: center;
+      padding: 28px;
+      background: linear-gradient(135deg, #ffffff 0%, #eef7e7 100%);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+    }
+    h1 { margin: 0 0 8px; font-size: clamp(32px, 6vw, 52px); letter-spacing: 0; }
+    h2 { margin: 34px 0 14px; padding-top: 22px; border-top: 1px solid var(--line); }
+    h3 { margin: 0 0 8px; font-size: 18px; }
+    p { margin: 0 0 12px; }
+    .lead { font-size: 18px; color: var(--muted); max-width: 760px; }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: var(--green-soft);
+      color: var(--green);
+      font-size: 13px;
+      font-weight: 700;
+    }
+    .icon-card {
+      min-height: 220px;
+      display: grid;
+      place-items: center;
+      background: #092e2e;
+      border-radius: 8px;
+      color: white;
+      text-align: center;
+      padding: 18px;
+    }
+    .icon-card strong { display: block; color: var(--gold); font-size: 22px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 16px;
+      box-shadow: 0 1px 2px rgba(0,0,0,.04);
+    }
+    .card.accent { border-color: #b9d8c1; background: #fbfffa; }
+    .timeline {
+      display: grid;
+      gap: 10px;
+      counter-reset: step;
+    }
+    .step {
+      display: grid;
+      grid-template-columns: 34px minmax(0, 1fr);
+      gap: 10px;
+      align-items: start;
+      padding: 14px;
+      background: white;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+    }
+    .step::before {
+      counter-increment: step;
+      content: counter(step);
+      width: 30px;
+      height: 30px;
+      display: grid;
+      place-items: center;
+      border-radius: 50%;
+      background: var(--green);
+      color: white;
+      font-weight: 800;
+    }
+    code, pre {
+      background: #efeadd;
+      border-radius: 6px;
+      font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+    }
+    code { padding: 2px 5px; }
+    pre { padding: 14px; overflow: auto; }
+    .field-list { display: flex; flex-wrap: wrap; gap: 6px; }
+    .field {
+      padding: 4px 8px;
+      border-radius: 999px;
+      background: var(--blue-soft);
+      color: var(--blue);
+      font-size: 13px;
+      font-weight: 700;
+    }
+    .note {
+      padding: 14px;
+      border: 1px solid #e7d59a;
+      border-radius: 8px;
+      background: #fff7db;
+      color: #6b5a18;
+    }
+    @media (max-width: 760px) {
+      .hero { grid-template-columns: 1fr; padding: 20px; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <section class="hero">
+    <div>
+      <h1>镜择佳榴</h1>
+      <p class="lead"><strong>FruitLens</strong> 是一个原生 Android 榴莲挑选与样本闭环应用。它支持多角度拍照、房数和包型判断、切开反馈、数据导出、上传模型复判，以及智谱 GLM-4V-Flash 图片大模型辅助判断。</p>
+      <div class="badge-row">
+        <span class="badge">版本 1.1.0</span>
+        <span class="badge">Android 原生 Java</span>
+        <span class="badge">GLM-4V-Flash</span>
+        <span class="badge">样本闭环</span>
+      </div>
+    </div>
+    <div class="icon-card">
+      <strong>FruitLens</strong>
+      <span>智能扫描榴莲图标已接入 launcher 资源</span>
+    </div>
+  </section>
+
+  <h2>1.1.0 更新重点</h2>
+  <section class="grid">
+    <div class="card accent"><h3>品牌升级</h3><p>中文名改为“镜择佳榴”，英文名改为 <code>FruitLens</code>，并接入智能扫描榴莲风格 App 图标。</p></div>
+    <div class="card accent"><h3>三种 AI 判断方式</h3><p>支持当前判断逻辑、上传 JSON 模型判断，以及智谱 <code>glm-4v-flash</code> 大模型判断。</p></div>
+    <div class="card accent"><h3>样本详情增强</h3><p>详情页可以切换 AI 判断方式、重新判断、点击空照片格继续拍照，并在拍照后回到样本详情。</p></div>
+    <div class="card accent"><h3>列表摘要优化</h3><p>大模型判断结果会在列表田字格右侧显示置信度、模型来源和短格式判断时间。</p></div>
+  </section>
+
+  <h2>核心流程</h2>
+  <div class="timeline">
+    <div class="step"><div><h3>拍照采样</h3><p>同一颗榴莲最多保存 4 张照片，建议拍正面、背面、侧面和底部。</p></div></div>
+    <div class="step"><div><h3>选择判断方式</h3><p>在拍照页或样本详情页选择内置逻辑、上传模型或智谱大模型。</p></div></div>
+    <div class="step"><div><h3>记录真实反馈</h3><p>切开后记录真实房数和包型，用于形成可训练样本。</p></div></div>
+    <div class="step"><div><h3>导出与训练</h3><p>导出照片和 <code>metadata.jsonl</code>，训练新的 <code>durian_model.json</code> 后上传回应用。</p></div></div>
+  </div>
+
+  <h2>智谱 GLM-4V-Flash 配置</h2>
+  <section class="grid">
+    <div class="card"><h3>接口</h3><p><code>https://open.bigmodel.cn/api/paas/v4/chat/completions</code></p><p>模型：<code>glm-4v-flash</code></p></div>
+    <div class="card"><h3>注册</h3><p>App 内“打开注册页面”使用邀请链接进入智谱开放平台，然后在控制台创建 API Key。</p></div>
+    <div class="card"><h3>调用</h3><p>保存 Key 后，选择“免费大模型判断”，App 会压缩照片并发送给智谱接口，解析房数、包型、置信度和判断依据。</p></div>
+  </section>
+  <p class="note">照片会发送到智谱开放平台接口；免费额度、计费和模型可用性以智谱控制台当前显示为准。</p>
+
+  <h2>数据字段</h2>
+  <p>导出的 ZIP 包包含 <code>samples/*.jpg</code> 与 <code>metadata.jsonl</code>。多照片样本会写入 <code>files</code> 数组，同时保留 <code>file</code> 作为首图兼容字段。</p>
+  <p class="field-list">
+    <span class="field">photo_id</span><span class="field">files</span><span class="field">photo_count</span><span class="field">model_rooms</span>
+    <span class="field">model_label</span><span class="field">model_confidence</span><span class="field">model_source</span>
+    <span class="field">feedback_rooms</span><span class="field">feedback_type</span><span class="field">ridge_strength</span>
+    <span class="field">research_maturity</span><span class="field">research_quality_score</span>
+  </p>
+
+  <h2>训练</h2>
+  <pre><code>python training/train_model.py durian_dataset.zip -o durian_model.json</code></pre>
+  <p>如果环境安装了 TensorFlow，也可以先做迁移学习实验：</p>
+  <pre><code>python training/train_model.py durian_dataset.zip --method transfer --keras-output durian_transfer_model.keras -o durian_model.json</code></pre>
+
+  <h2>构建</h2>
+  <pre><code>$env:JAVA_HOME='D:\android-studio\jbr'
+$env:Path="$env:JAVA_HOME\bin;$env:Path"
+.\gradlew.bat assembleDebug</code></pre>
+  <p>Debug APK 输出：<code>app/build/outputs/apk/debug/SelDurian-debug-1.1.0.apk</code></p>
+</main>
+</body>
+</html>
