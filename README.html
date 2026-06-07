@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>镜择佳榴 / FruitLens</title>
+  <title>镜择佳榴 / DurianLens</title>
   <style>
     :root {
       --ink: #162117;
@@ -132,32 +132,40 @@
   <section class="hero">
     <div>
       <h1>镜择佳榴</h1>
-      <p class="lead"><strong>FruitLens</strong> 是一个原生 Android 榴莲挑选与样本闭环应用。它支持多角度拍照、房数和包型判断、切开反馈、数据导出、上传模型复判，以及智谱 GLM-4V-Flash 图片大模型辅助判断。</p>
+      <p class="lead"><strong>DurianLens</strong> 是一个原生 Android 榴莲挑选与样本闭环应用。它支持多角度拍照、手动触发 AI 判断、切开反馈、数据导出、上传模型判断，以及智谱 GLM-4V-Flash 图片大模型辅助判断。</p>
       <div class="badge-row">
-        <span class="badge">版本 1.1.0</span>
+        <span class="badge">版本 1.1.1</span>
         <span class="badge">Android 原生 Java</span>
         <span class="badge">GLM-4V-Flash</span>
         <span class="badge">样本闭环</span>
       </div>
     </div>
     <div class="icon-card">
-      <strong>FruitLens</strong>
+      <strong>DurianLens</strong>
       <span>智能扫描榴莲图标已接入 launcher 资源</span>
     </div>
   </section>
 
-  <h2>1.1.0 更新重点</h2>
+  <h2>1.1.1 更新重点</h2>
   <section class="grid">
-    <div class="card accent"><h3>品牌升级</h3><p>中文名改为“镜择佳榴”，英文名改为 <code>FruitLens</code>，并接入智能扫描榴莲风格 App 图标。</p></div>
-    <div class="card accent"><h3>三种 AI 判断方式</h3><p>支持当前判断逻辑、上传 JSON 模型判断，以及智谱 <code>glm-4v-flash</code> 大模型判断。</p></div>
-    <div class="card accent"><h3>样本详情增强</h3><p>详情页可以切换 AI 判断方式、重新判断、点击空照片格继续拍照，并在拍照后回到样本详情。</p></div>
-    <div class="card accent"><h3>列表摘要优化</h3><p>大模型判断结果会在列表田字格右侧显示置信度、模型来源和短格式判断时间。</p></div>
+    <div class="card accent"><h3>英文名更新</h3><p>英文名从 <code>FruitLens</code> 改为 <code>DurianLens</code>，中文名继续使用“镜择佳榴”。</p></div>
+    <div class="card accent"><h3>手动 AI 判断</h3><p>拍照页和样本详情页统一通过“开始AI判断”按钮触发，拍完照只保存照片和图像特征。</p></div>
+    <div class="card accent"><h3>多图大模型判断</h3><p>智谱 <code>glm-4v-flash</code> 会先逐张观察照片，再综合可信榴莲照片输出最终判断。</p></div>
+    <div class="card accent"><h3>存储与删除修复</h3><p>新拍照片自动压缩；删除照片时同步清理原图、缩略图、缓存和相关元数据。</p></div>
+  </section>
+
+  <h2>1.1.0 更新回顾</h2>
+  <section class="grid">
+    <div class="card"><h3>品牌与图标</h3><p>中文名改为“镜择佳榴”，并接入智能扫描榴莲风格 App 图标。</p></div>
+    <div class="card"><h3>三种 AI 判断方式</h3><p>支持当前判断逻辑、上传 JSON 模型判断，以及智谱 <code>glm-4v-flash</code> 大模型判断。</p></div>
+    <div class="card"><h3>样本详情增强</h3><p>详情页可以切换 AI 判断方式、点击空照片格继续拍照，并在拍照后回到样本详情。</p></div>
+    <div class="card"><h3>列表摘要优化</h3><p>大模型判断结果会在列表田字格右侧显示置信度、模型来源和短格式判断时间。</p></div>
   </section>
 
   <h2>核心流程</h2>
   <div class="timeline">
     <div class="step"><div><h3>拍照采样</h3><p>同一颗榴莲最多保存 4 张照片，建议拍正面、背面、侧面和底部。</p></div></div>
-    <div class="step"><div><h3>选择判断方式</h3><p>在拍照页或样本详情页选择内置逻辑、上传模型或智谱大模型。</p></div></div>
+    <div class="step"><div><h3>选择判断方式</h3><p>在拍照页或样本详情页选择内置逻辑、上传模型或智谱大模型，然后点击“开始AI判断”。</p></div></div>
     <div class="step"><div><h3>记录真实反馈</h3><p>切开后记录真实房数和包型，用于形成可训练样本。</p></div></div>
     <div class="step"><div><h3>导出与训练</h3><p>导出照片和 <code>metadata.jsonl</code>，训练新的 <code>durian_model.json</code> 后上传回应用。</p></div></div>
   </div>
@@ -166,7 +174,7 @@
   <section class="grid">
     <div class="card"><h3>接口</h3><p><code>https://open.bigmodel.cn/api/paas/v4/chat/completions</code></p><p>模型：<code>glm-4v-flash</code></p></div>
     <div class="card"><h3>注册</h3><p>App 内“打开注册页面”使用邀请链接进入智谱开放平台，然后在控制台创建 API Key。</p></div>
-    <div class="card"><h3>调用</h3><p>保存 Key 后，选择“免费大模型判断”，App 会压缩照片并发送给智谱接口，解析房数、包型、置信度和判断依据。</p></div>
+    <div class="card"><h3>调用</h3><p>保存 Key 后，选择“免费大模型判断”并点击“开始AI判断”。App 会压缩照片并发送给智谱接口，解析房数、包型、置信度和判断依据。</p></div>
   </section>
   <p class="note">照片会发送到智谱开放平台接口；免费额度、计费和模型可用性以智谱控制台当前显示为准。</p>
 
@@ -188,7 +196,7 @@
   <pre><code>$env:JAVA_HOME='D:\android-studio\jbr'
 $env:Path="$env:JAVA_HOME\bin;$env:Path"
 .\gradlew.bat assembleDebug</code></pre>
-  <p>Debug APK 输出：<code>app/build/outputs/apk/debug/SelDurian-debug-1.1.0.apk</code></p>
+  <p>Debug APK 输出：<code>app/build/outputs/apk/debug/SelDurian-debug-1.1.1.apk</code></p>
 </main>
 </body>
 </html>

@@ -113,6 +113,8 @@ public class MainActivity extends Activity {
     private DurianFeatures currentFeatures;
     private Prediction currentPrediction;
     private int selectedAiMode = AI_MODE_CURRENT;
+    private AlertDialog currentRecordDetailDialog;
+    private String currentRecordDetailSampleId;
     private boolean listDirty = true;
     private boolean uploadingSelectedSamples;
 
@@ -209,13 +211,6 @@ public class MainActivity extends Activity {
                 selectedAiMode = position;
                 getSharedPreferences(PREFS_AI, MODE_PRIVATE).edit().putInt(PREF_AI_MODE, selectedAiMode).apply();
                 updateAiModeHelp();
-                if (currentFeatures != null && !currentPhotoFiles.isEmpty()) {
-                    try {
-                        analyzeCurrentSample();
-                    } catch (Exception e) {
-                        toast("切换判断方式失败：" + e.getMessage());
-                    }
-                }
             }
 
             @Override
@@ -229,8 +224,8 @@ public class MainActivity extends Activity {
         LinearLayout freeModelRow = row();
         Button freeModelConfig = secondaryButton("配置智谱 Key");
         freeModelConfig.setOnClickListener(v -> showGlmKeyDialog());
-        runFreeModelButton = secondaryButton("调用大模型判断");
-        runFreeModelButton.setOnClickListener(v -> startFreeModelAnalysis(true));
+        runFreeModelButton = secondaryButton("开始AI判断");
+        runFreeModelButton.setOnClickListener(v -> startCurrentAiJudgment(true));
         freeModelRow.addView(freeModelConfig, new LinearLayout.LayoutParams(0, dp(48), 1));
         freeModelRow.addView(runFreeModelButton, new LinearLayout.LayoutParams(0, dp(48), 1));
         aiModePanel.addView(freeModelRow);
@@ -390,8 +385,9 @@ public class MainActivity extends Activity {
             if (!pendingSampleId.equals(currentSampleId)) {
                 currentSampleId = pendingSampleId;
             }
+            store.compressCapturedPhoto(pendingPhotoFile);
             currentPhotoFiles.add(pendingPhotoFile);
-            analyzeCurrentSample();
+            saveCurrentSampleWithoutJudgment();
             updatePreviewGrid();
             markListDirty();
             if (pendingCaptureFromDetail) {
@@ -424,26 +420,21 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void analyzeCurrentSample() throws Exception {
+    private void saveCurrentSampleWithoutJudgment() throws Exception {
+        if (currentPhotoFiles.isEmpty()) {
+            return;
+        }
         List<DurianFeatures> allFeatures = new ArrayList<>();
         for (File file : currentPhotoFiles) {
             allFeatures.add(DurianFeatures.fromFile(file));
         }
         currentFeatures = DurianFeatures.average(allFeatures);
-        currentPrediction = predictBySelectedAiMode(currentFeatures);
-        if (currentPrediction.rooms > 0) {
-            applyPredictionToControls(currentPrediction);
-            setPredictionResult(currentPrediction);
-        } else {
-            resultText.setText(pendingPredictionText(currentPrediction));
-            resultText.setTextColor(0xFF223128);
-        }
+        currentPrediction = new Prediction(0, "", 0, "等待AI判断");
+        resultText.setText("已保存照片\n点击“开始AI判断”后再输出房数和包型。");
+        resultText.setTextColor(0xFF223128);
         featureText.setText("图像特征\n" + currentFeatures.summary());
         researchText.setText("研究规则\n" + ResearchAssessment.fromFeatures(currentFeatures).summary());
         store.append(currentSampleId, new ArrayList<>(currentPhotoFiles), currentFeatures, currentPrediction, 0, "");
-        if (selectedAiMode == AI_MODE_FREE_LLM) {
-            startFreeModelAnalysis(false);
-        }
     }
 
     private Prediction predictBySelectedAiMode(DurianFeatures features) {
@@ -691,8 +682,8 @@ public class MainActivity extends Activity {
                 ImageView image = new ImageView(this);
                 image.setScaleType(ImageView.ScaleType.CENTER_CROP);
                 image.setBackgroundColor(0xFFECE8DC);
-                if (index < record.photoFiles.size()) {
-                    File photo = record.photoFiles.get(index);
+                if (index < record.thumbnailFiles.size()) {
+                    File photo = record.thumbnailFiles.get(index);
                     image.setImageBitmap(decodePreview(photo));
                 }
                 LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(70), 1);
@@ -749,7 +740,7 @@ public class MainActivity extends Activity {
         });
         aiActionPanel.addView(detailAiHint);
         LinearLayout aiButtons = row();
-        Button rerunAi = secondaryButton("重新判断");
+        Button rerunAi = secondaryButton("开始AI判断");
         aiButtons.addView(rerunAi, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
         aiActionPanel.addView(aiButtons);
         content.addView(aiActionPanel);
@@ -783,18 +774,31 @@ public class MainActivity extends Activity {
                 })
                 .create();
         dialogHolder[0] = dialog;
+        currentRecordDetailDialog = dialog;
+        currentRecordDetailSampleId = record.photoId;
+        dialog.setOnDismissListener(d -> {
+            if (currentRecordDetailDialog == dialog) {
+                currentRecordDetailDialog = null;
+                currentRecordDetailSampleId = null;
+            }
+        });
         dialog.show();
     }
 
     private void rejudgeRecordFromDetail(DurianRecord record, int mode, TextView modelDetail) {
         try {
+            DurianRecord latest = latestRecord(record.photoId);
+            if (latest == null || latest.photoFiles.isEmpty()) {
+                modelDetail.setText("AI 判断\n该样本照片已删除，无法判断。");
+                return;
+            }
             selectAiMode(mode);
-            currentSampleId = record.photoId;
+            currentSampleId = latest.photoId;
             currentPhotoFiles.clear();
-            currentPhotoFiles.addAll(record.photoFiles);
-            currentFeatures = featuresFor(record);
+            currentPhotoFiles.addAll(existingFiles(latest.photoFiles));
+            currentFeatures = featuresFor(latest);
             if (selectedAiMode == AI_MODE_FREE_LLM) {
-                startFreeModelAnalysisFromDetail(record.photoId, new ArrayList<>(record.photoFiles), currentFeatures, modelDetail);
+                startFreeModelAnalysisFromDetail(latest.photoId, new ArrayList<>(currentPhotoFiles), currentFeatures, modelDetail);
                 return;
             }
             currentPrediction = predictBySelectedAiMode(currentFeatures);
@@ -807,32 +811,56 @@ public class MainActivity extends Activity {
                 resultText.setTextColor(0xFF223128);
                 modelDetail.setText("AI 判断\n" + pendingPredictionText(currentPrediction));
             }
-            store.append(record.photoId, new ArrayList<>(record.photoFiles), currentFeatures, currentPrediction, 0, "");
+            store.append(latest.photoId, new ArrayList<>(currentPhotoFiles), currentFeatures, currentPrediction, 0, "");
             markListDirty();
             updateModelText();
-            toast("已重新判断");
+            toast("AI判断已完成");
         } catch (Exception e) {
-            toast("重新判断失败：" + e.getMessage());
+            toast("AI判断失败：" + e.getMessage());
         }
+    }
+
+    private DurianRecord latestRecord(String sampleId) throws Exception {
+        for (DurianRecord record : store.listRecords()) {
+            if (record.photoId.equals(sampleId)) {
+                return record;
+            }
+        }
+        return null;
+    }
+
+    private List<File> existingFiles(List<File> source) {
+        List<File> result = new ArrayList<>();
+        for (File file : source) {
+            if (file != null && file.exists()) {
+                result.add(file);
+            }
+        }
+        return result;
     }
 
     private String detailAiModeHelp(int mode) {
         switch (mode) {
             case AI_MODE_UPLOADED_MODEL:
                 return classifier.hasImportedModel()
-                        ? "使用已上传的模型 JSON 重新判断当前样本。"
+                        ? "点击“开始AI判断”，使用已上传的模型 JSON 判断当前样本。"
                         : "请先上传模型 JSON；YOLO/ONNX/TFLite 槽位目前只保存文件，自动推理还需接入运行代码。";
             case AI_MODE_FREE_LLM:
                 return hasGlmApiKey()
-                        ? "调用智谱 GLM-4V-Flash，用当前样本照片判断房数和包型。"
-                        : "请先配置智谱 API Key，再调用 GLM-4V-Flash 判断当前样本。";
+                        ? "点击“开始AI判断”，调用智谱 GLM-4V-Flash 判断当前样本。"
+                        : "请先配置智谱 API Key，再点击“开始AI判断”调用 GLM-4V-Flash。";
             case AI_MODE_CURRENT:
             default:
-                return "使用当前 App 内置判断逻辑：图像特征 + 内置模型/规则，离线快速估计。";
+                return "点击“开始AI判断”，使用当前 App 内置逻辑离线估计。";
         }
     }
 
     private void startFreeModelAnalysisFromDetail(String sampleId, List<File> photos, DurianFeatures features, TextView modelDetail) {
+        List<File> requestPhotos = existingFiles(photos);
+        if (requestPhotos.isEmpty()) {
+            modelDetail.setText("AI 判断\n该样本没有可用照片，无法调用大模型。");
+            return;
+        }
         String apiKey = glmApiKey();
         if (apiKey.isEmpty()) {
             modelDetail.setText("AI 判断\n免费大模型判断尚未配置\n请先配置智谱 API Key。");
@@ -844,8 +872,8 @@ public class MainActivity extends Activity {
         resultText.setTextColor(0xFF223128);
         new Thread(() -> {
             try {
-                Prediction prediction = glmClient.judge(apiKey, photos);
-                runOnUiThread(() -> applyFreeModelPredictionFromDetail(sampleId, photos, features, prediction, modelDetail));
+                Prediction prediction = glmClient.judge(apiKey, requestPhotos);
+                runOnUiThread(() -> applyFreeModelPredictionFromDetail(sampleId, requestPhotos, features, prediction, modelDetail));
             } catch (Exception e) {
                 runOnUiThread(() -> modelDetail.setText("AI 判断\n智谱判断失败\n" + e.getMessage()));
             }
@@ -1126,14 +1154,10 @@ public class MainActivity extends Activity {
     }
 
     private String listFeatureSummary(DurianRecord record) {
-        String key = featureCacheKey(record);
-        String cached = featureSummaryCache.get(key);
-        if (cached != null) {
-            return cached;
+        if (record.featureSummary != null && !record.featureSummary.isEmpty()) {
+            return record.featureSummary;
         }
-        String summary = featuresFor(record).summary();
-        featureSummaryCache.put(key, summary);
-        return summary;
+        return "已保存样本，点田字格查看详情";
     }
 
     private String featureCacheKey(DurianRecord record) {
@@ -1263,6 +1287,8 @@ public class MainActivity extends Activity {
                 if (deleteFeedbackAfterUpload && !feedbackIds.isEmpty()) {
                     try {
                         store.deleteSelected(feedbackIds);
+                        thumbnailCache.clear();
+                        featureSummaryCache.clear();
                         deletedFeedbackCount = feedbackIds.size();
                     } catch (Exception e) {
                         cleanupError = e.getMessage();
@@ -1355,6 +1381,8 @@ public class MainActivity extends Activity {
     private void deleteSelected() {
         try {
             store.deleteSelected(new HashSet<>(selectedSampleIds));
+            thumbnailCache.clear();
+            featureSummaryCache.clear();
             selectedSampleIds.clear();
             refreshList();
             toast("已删除所选样本");
@@ -1381,15 +1409,6 @@ public class MainActivity extends Activity {
         try {
             classifier.importModel(uri);
             updateModelText();
-            if (currentFeatures != null) {
-                currentPrediction = predictBySelectedAiMode(currentFeatures);
-                applyPredictionToControls(currentPrediction);
-                if (currentPrediction.rooms > 0) {
-                    setPredictionResult(currentPrediction);
-                } else {
-                    resultText.setText(pendingPredictionText(currentPrediction));
-                }
-            }
             toast("模型已导入并启用");
         } catch (Exception e) {
             toast("模型导入失败：" + e.getMessage());
@@ -1477,23 +1496,62 @@ public class MainActivity extends Activity {
 
     private void deleteCurrentPhoto(File photo) {
         try {
+            String sampleIdBeforeDelete = currentSampleId;
+            boolean detailWasOpen = currentRecordDetailDialog != null
+                    && currentRecordDetailDialog.isShowing()
+                    && sampleIdBeforeDelete != null
+                    && sampleIdBeforeDelete.equals(currentRecordDetailSampleId);
             currentPhotoFiles.remove(photo);
-            if (photo.exists()) {
-                photo.delete();
-            }
+            removePreviewCache(photo);
+            store.deletePhotoFile(photo);
+            thumbnailCache.clear();
+            featureSummaryCache.clear();
             if (currentSampleId != null && currentPhotoFiles.isEmpty()) {
                 Set<String> ids = new HashSet<>();
                 ids.add(currentSampleId);
                 store.deleteSelected(ids);
                 clearCurrentSample();
             } else if (currentSampleId != null) {
-                analyzeCurrentSample();
+                saveCurrentSampleWithoutJudgment();
             }
             updatePreviewGrid();
             markListDirty();
+            if (detailWasOpen) {
+                refreshOpenRecordDetail(sampleIdBeforeDelete);
+            }
             toast("已删除照片");
         } catch (Exception e) {
             toast("删除照片失败：" + e.getMessage());
+        }
+    }
+
+    private void removePreviewCache(File file) {
+        if (file == null) {
+            return;
+        }
+        String prefix = file.getAbsolutePath() + "#";
+        List<String> removeKeys = new ArrayList<>();
+        for (String key : thumbnailCache.keySet()) {
+            if (key.startsWith(prefix)) {
+                removeKeys.add(key);
+            }
+        }
+        for (String key : removeKeys) {
+            thumbnailCache.remove(key);
+        }
+    }
+
+    private void refreshOpenRecordDetail(String sampleId) {
+        if (currentRecordDetailDialog != null && currentRecordDetailDialog.isShowing()) {
+            currentRecordDetailDialog.dismiss();
+        }
+        try {
+            DurianRecord latest = latestRecord(sampleId);
+            if (latest != null) {
+                showRecordDetail(latest);
+            }
+        } catch (Exception e) {
+            toast("刷新样本详情失败：" + e.getMessage());
         }
     }
 
@@ -1589,7 +1647,7 @@ public class MainActivity extends Activity {
                 break;
             case AI_MODE_FREE_LLM:
                 text = hasGlmApiKey()
-                        ? "使用智谱 GLM-4V-Flash 判断。拍照后会把照片发送到智谱接口，返回房数、包型和置信度。"
+                        ? "使用智谱 GLM-4V-Flash 判断。点击“开始AI判断”后会把照片发送到智谱接口。"
                         : "请先配置智谱 API Key。注册智谱开放平台后创建 Key，App 会用它把照片发给 GLM-4V-Flash 判断。";
                 break;
             case AI_MODE_CURRENT:
@@ -1599,7 +1657,7 @@ public class MainActivity extends Activity {
         }
         aiModeHelpText.setText(text);
         if (runFreeModelButton != null) {
-            boolean enabled = selectedAiMode == AI_MODE_FREE_LLM && !currentPhotoFiles.isEmpty();
+            boolean enabled = !currentPhotoFiles.isEmpty();
             runFreeModelButton.setEnabled(enabled);
             runFreeModelButton.setTextColor(enabled ? GREEN : 0xFF8A9189);
         }
@@ -1620,7 +1678,7 @@ public class MainActivity extends Activity {
         content.addView(glmGuideHero());
         content.addView(glmGuideStep("1", "注册/登录智谱开放平台", "点击“打开注册页面”，使用手机号注册或登录 open.bigmodel.cn。"));
         content.addView(glmGuideStep("2", "创建 API Key", "进入控制台后找到“API Keys / API 密钥”，新建一个 Key，并复制完整内容。"));
-        content.addView(glmGuideStep("3", "粘贴到下方保存", "保存后选择“免费大模型判断”，拍照会调用 GLM-4V-Flash 返回房数和包型。"));
+        content.addView(glmGuideStep("3", "粘贴到下方保存", "保存后选择“免费大模型判断”，点击“开始AI判断”会调用 GLM-4V-Flash 返回房数和包型。"));
         EditText input = new EditText(this);
         input.setSingleLine(true);
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
@@ -1646,9 +1704,6 @@ public class MainActivity extends Activity {
                     getSharedPreferences(PREFS_AI, MODE_PRIVATE).edit().putString(PREF_GLM_API_KEY, value).apply();
                     updateAiModeHelp();
                     toast(value.isEmpty() ? "已清空智谱 API Key" : "智谱 API Key 已保存");
-                    if (!value.isEmpty() && selectedAiMode == AI_MODE_FREE_LLM && !currentPhotoFiles.isEmpty()) {
-                        startFreeModelAnalysis(true);
-                    }
                 })
                 .show();
     }
@@ -1705,6 +1760,41 @@ public class MainActivity extends Activity {
             startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
         } catch (Exception e) {
             toast("无法打开链接：" + e.getMessage());
+        }
+    }
+
+    private void startCurrentAiJudgment(boolean showMissingKeyDialog) {
+        if (currentPhotoFiles.isEmpty()) {
+            toast("请先拍照");
+            return;
+        }
+        try {
+            if (currentFeatures == null) {
+                List<DurianFeatures> allFeatures = new ArrayList<>();
+                for (File file : currentPhotoFiles) {
+                    allFeatures.add(DurianFeatures.fromFile(file));
+                }
+                currentFeatures = DurianFeatures.average(allFeatures);
+            }
+            if (selectedAiMode == AI_MODE_FREE_LLM) {
+                startFreeModelAnalysis(showMissingKeyDialog);
+                return;
+            }
+            currentPrediction = predictBySelectedAiMode(currentFeatures);
+            if (currentPrediction.rooms > 0) {
+                applyPredictionToControls(currentPrediction);
+                setPredictionResult(currentPrediction);
+            } else {
+                resultText.setText(pendingPredictionText(currentPrediction));
+                resultText.setTextColor(0xFF223128);
+            }
+            featureText.setText("图像特征\n" + currentFeatures.summary());
+            researchText.setText("研究规则\n" + ResearchAssessment.fromFeatures(currentFeatures).summary());
+            store.append(currentSampleId, new ArrayList<>(currentPhotoFiles), currentFeatures, currentPrediction, 0, "");
+            markListDirty();
+            toast("AI判断已完成");
+        } catch (Exception e) {
+            toast("AI判断失败：" + e.getMessage());
         }
     }
 

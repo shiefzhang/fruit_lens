@@ -72,12 +72,15 @@ final class GlmDurianClient {
     }
 
     private String prompt() {
-        return "你是榴莲外观评估助手。请根据多张同一颗榴莲照片判断房数和包型。"
-                + "只输出 JSON，不要输出 Markdown。JSON 字段必须是："
+        return "你是榴莲外观评估助手。请根据同一颗榴莲的一张或多张照片判断房数和包型。"
+                + "如果有多张照片，请先分别观察每张照片的房数、包型倾向、可见依据和不确定点，再综合所有照片的一致性给出最终判断。"
+                + "只输出 JSON，不要输出 Markdown。顶层 JSON 字段必须是："
                 + "rooms 数字，范围 3 到 8；"
                 + "package_type 字符串，只能是 dry、wet、unripe、dead、unknown；"
                 + "confidence 数字，范围 0 到 1；"
-                + "reason 中文字符串，说明从果形、棱线、鼓包、刺纹分布、成熟度看到的依据。"
+                + "reason 必须是中文自然语言字符串，不要把 JSON、数组或对象放进 reason；先简述逐张照片的观察，再说明综合结论，依据包括果形、棱线、鼓包、刺纹分布、成熟度。"
+                + "可以额外包含 per_image 数组，数组元素包含 image_index、rooms、package_type、confidence、evidence，用于记录逐张照片判断。"
+                + "如果混入了非榴莲照片、无关照片或不是同一颗榴莲的照片，请在逐张观察里指出并降低 confidence，最终结论只综合可信的榴莲照片。"
                 + "如果照片不足以判断，package_type 用 unknown，confidence 降低，但仍尽量估计 rooms。"
                 + "包型含义：dry=干包，wet=湿包，unripe=生包，dead=死包。";
     }
@@ -116,12 +119,141 @@ final class GlmDurianClient {
                 .getJSONObject("message")
                 .optString("content", "");
         JSONObject json = new JSONObject(cleanJson(text));
-        int rooms = clamp(json.optInt("rooms", 0), 3, 8);
-        String type = normalizeType(json.optString("package_type", "unknown"));
-        double confidence = Math.max(0.05, Math.min(0.99, json.optDouble("confidence", 0.5)));
-        String reason = json.optString("reason", "").trim();
+        JSONObject predictionJson = predictionObject(json);
+        int rooms = clamp(predictionJson.optInt("rooms", 0), 3, 8);
+        String type = normalizeType(predictionJson.optString("package_type", "unknown"));
+        double confidence = Math.max(0.05, Math.min(0.99, predictionJson.optDouble("confidence", 0.5)));
+        JSONArray perImage = predictionJson.optJSONArray("per_image");
+        if (perImage == null && predictionJson != json) {
+            perImage = json.optJSONArray("per_image");
+        }
+        String reason = reasonText(predictionJson.opt("reason"), perImage);
+        if (reason.isEmpty() && predictionJson != json) {
+            reason = reasonText(json.opt("reason"), perImage);
+        }
         String source = "智谱 " + MODEL + (reason.isEmpty() ? "" : "：" + reason);
         return new Prediction(rooms, type, confidence, source);
+    }
+
+    private JSONObject predictionObject(JSONObject json) {
+        if (json.has("rooms") || json.has("package_type")) {
+            return json;
+        }
+        String[] keys = {"final", "summary", "result", "prediction"};
+        for (String key : keys) {
+            JSONObject nested = json.optJSONObject(key);
+            if (nested != null && (nested.has("rooms") || nested.has("package_type"))) {
+                return nested;
+            }
+        }
+        return json;
+    }
+
+    private String reasonText(Object reasonValue, JSONArray perImage) {
+        String reason = jsonValueToText(reasonValue).trim();
+        String perImageText = perImageSummary(perImage);
+        if (reason.isEmpty()) {
+            return perImageText;
+        }
+        if (!perImageText.isEmpty() && !reason.contains("第1张") && !reason.contains("逐张")) {
+            return perImageText + " 综合：" + reason;
+        }
+        return reason;
+    }
+
+    private String jsonValueToText(Object value) {
+        if (value == null || value == JSONObject.NULL) {
+            return "";
+        }
+        if (value instanceof JSONObject) {
+            JSONObject object = (JSONObject) value;
+            String evidence = firstText(object, "summary", "reason", "evidence", "observation", "conclusion");
+            if (!evidence.isEmpty()) {
+                return evidence;
+            }
+            return compactJsonObject(object);
+        }
+        if (value instanceof JSONArray) {
+            return perImageSummary((JSONArray) value);
+        }
+        String text = String.valueOf(value).trim();
+        if ((text.startsWith("{") && text.endsWith("}")) || (text.startsWith("[") && text.endsWith("]"))) {
+            try {
+                if (text.startsWith("{")) {
+                    return jsonValueToText(new JSONObject(text));
+                }
+                return jsonValueToText(new JSONArray(text));
+            } catch (Exception ignored) {
+                return text;
+            }
+        }
+        return text;
+    }
+
+    private String perImageSummary(JSONArray array) {
+        if (array == null || array.length() == 0) {
+            return "";
+        }
+        StringBuilder builder = new StringBuilder("逐张：");
+        for (int i = 0; i < array.length(); i++) {
+            JSONObject item = array.optJSONObject(i);
+            if (item == null) {
+                continue;
+            }
+            if (builder.length() > "逐张：".length()) {
+                builder.append("；");
+            }
+            int imageIndex = item.optInt("image_index", i + 1);
+            builder.append("第").append(imageIndex).append("张");
+            String rooms = item.has("rooms") ? String.valueOf(item.optInt("rooms")) + "房" : "";
+            String type = normalizeType(item.optString("package_type", ""));
+            if (!rooms.isEmpty() || !"unknown".equals(type)) {
+                builder.append("倾向");
+                if (!rooms.isEmpty()) {
+                    builder.append(rooms);
+                }
+                if (!"unknown".equals(type)) {
+                    builder.append(DurianClassifier.typeText(type));
+                }
+            }
+            String evidence = firstText(item, "evidence", "reason", "observation", "note");
+            if (!evidence.isEmpty()) {
+                builder.append("，").append(evidence);
+            }
+        }
+        return builder.length() == "逐张：".length() ? "" : builder.append("。").toString();
+    }
+
+    private String firstText(JSONObject object, String... keys) {
+        for (String key : keys) {
+            String value = object.optString(key, "").trim();
+            if (!value.isEmpty() && !"null".equalsIgnoreCase(value)) {
+                return value;
+            }
+        }
+        return "";
+    }
+
+    private String compactJsonObject(JSONObject object) {
+        StringBuilder builder = new StringBuilder();
+        int imageIndex = object.optInt("image_index", -1);
+        if (imageIndex > 0) {
+            builder.append("第").append(imageIndex).append("张");
+        }
+        if (object.has("rooms")) {
+            if (builder.length() > 0) {
+                builder.append("，");
+            }
+            builder.append(object.optInt("rooms")).append("房");
+        }
+        String type = normalizeType(object.optString("package_type", ""));
+        if (!"unknown".equals(type)) {
+            if (builder.length() > 0) {
+                builder.append("，");
+            }
+            builder.append(DurianClassifier.typeText(type));
+        }
+        return builder.toString();
     }
 
     private String cleanJson(String text) {

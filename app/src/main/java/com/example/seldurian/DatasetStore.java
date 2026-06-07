@@ -1,6 +1,8 @@
 package com.example.seldurian;
 
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.os.Build;
 
@@ -26,17 +28,23 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 final class DatasetStore {
+    private static final int MAX_CAPTURE_SIDE = 1600;
+    private static final int CAPTURE_JPEG_QUALITY = 82;
+
     private final Context context;
     private final File root;
     private final File samplesDir;
+    private final File thumbsDir;
     private final File metadataFile;
 
     DatasetStore(Context context) {
         this.context = context.getApplicationContext();
         root = new File(context.getExternalFilesDir(null), "dataset");
         samplesDir = new File(root, "samples");
+        thumbsDir = new File(root, "thumbs");
         metadataFile = new File(root, "metadata.jsonl");
         samplesDir.mkdirs();
+        thumbsDir.mkdirs();
     }
 
     String newPhotoId() {
@@ -54,6 +62,57 @@ final class DatasetStore {
 
     Uri photoUri(File file) {
         return FileProvider.getUriForFile(context, context.getPackageName() + ".fileprovider", file);
+    }
+
+    void compressCapturedPhoto(File photoFile) throws Exception {
+        if (photoFile == null || !photoFile.exists()) {
+            return;
+        }
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(photoFile.getAbsolutePath(), bounds);
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            return;
+        }
+        int maxSide = Math.max(bounds.outWidth, bounds.outHeight);
+        int sampleSize = 1;
+        while (maxSide / sampleSize > MAX_CAPTURE_SIDE * 2) {
+            sampleSize *= 2;
+        }
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inSampleSize = sampleSize;
+        Bitmap decoded = BitmapFactory.decodeFile(photoFile.getAbsolutePath(), options);
+        if (decoded == null) {
+            return;
+        }
+        Bitmap bitmap = decoded;
+        try {
+            int width = decoded.getWidth();
+            int height = decoded.getHeight();
+            int decodedMaxSide = Math.max(width, height);
+            if (decodedMaxSide > MAX_CAPTURE_SIDE) {
+                float scale = (float) MAX_CAPTURE_SIDE / decodedMaxSide;
+                int targetWidth = Math.max(1, Math.round(width * scale));
+                int targetHeight = Math.max(1, Math.round(height * scale));
+                bitmap = Bitmap.createScaledBitmap(decoded, targetWidth, targetHeight, true);
+            }
+            File temp = new File(photoFile.getParentFile(), photoFile.getName() + ".tmp");
+            try (FileOutputStream out = new FileOutputStream(temp, false)) {
+                bitmap.compress(Bitmap.CompressFormat.JPEG, CAPTURE_JPEG_QUALITY, out);
+            }
+            if (temp.length() > 0 && temp.length() < photoFile.length()) {
+                if (!photoFile.delete() || !temp.renameTo(photoFile)) {
+                    throw new IllegalStateException("无法写入压缩后的照片");
+                }
+            } else if (temp.exists()) {
+                temp.delete();
+            }
+        } finally {
+            if (bitmap != decoded) {
+                bitmap.recycle();
+            }
+            decoded.recycle();
+        }
     }
 
     void append(String photoId, File photoFile, DurianFeatures features, Prediction prediction, int feedbackRooms, String feedbackType) throws Exception {
@@ -93,6 +152,19 @@ final class DatasetStore {
         writeRows(rows);
     }
 
+    void deletePhotoFile(File photo) {
+        if (photo == null) {
+            return;
+        }
+        if (photo.exists()) {
+            photo.delete();
+        }
+        File thumb = thumbnailFileFor(photo);
+        if (thumb.exists()) {
+            thumb.delete();
+        }
+    }
+
     Uri exportZip() throws Exception {
         return exportZip(new HashSet<>());
     }
@@ -117,6 +189,16 @@ final class DatasetStore {
                     File photo = new File(samplesDir, fileName);
                     if (photo.exists()) {
                         photo.delete();
+                    }
+                    File thumb = new File(thumbsDir, fileName);
+                    if (thumb.exists()) {
+                        thumb.delete();
+                    }
+                }
+                for (String fileName : thumbnailNames(row)) {
+                    File thumb = new File(thumbsDir, fileName);
+                    if (thumb.exists()) {
+                        thumb.delete();
                     }
                 }
             } else {
@@ -216,7 +298,9 @@ final class DatasetStore {
                 String photoId = photo.getName().replaceFirst("\\.[^.]+$", "");
                 List<File> files = new ArrayList<>();
                 files.add(photo);
-                records.add(new DurianRecord(photoId, photo, files, photo.lastModified(), new Prediction(0, "", 0, ""), 0, "", "-"));
+                List<File> thumbs = new ArrayList<>();
+                thumbs.add(thumbnailFileFor(photo));
+                records.add(new DurianRecord(photoId, photo, files, thumbs, photo.lastModified(), new Prediction(0, "", 0, ""), 0, "", "-", ""));
             }
         }
         records.sort((a, b) -> Long.compare(b.createdAt, a.createdAt));
@@ -243,11 +327,13 @@ final class DatasetStore {
                 row.optString("photo_id", firstPhoto.getName().replaceFirst("\\.[^.]+$", "")),
                 firstPhoto,
                 photos,
+                thumbnailsFor(row, photos),
                 row.optLong("created_at", firstPhoto.lastModified()),
                 prediction,
                 row.optInt("feedback_rooms", row.optInt("user_rooms", 0)),
                 row.optString("feedback_type", row.optString("user_label", "")),
-                analysisSummary(row)
+                analysisSummary(row),
+                row.optString("feature_summary", "")
         );
     }
 
@@ -266,10 +352,14 @@ final class DatasetStore {
         object.put("photo_id", photoId);
         object.put("file", "samples/" + photoFiles.get(0).getName());
         JSONArray files = new JSONArray();
+        JSONArray thumbs = new JSONArray();
         for (File photoFile : photoFiles) {
             files.put("samples/" + photoFile.getName());
+            File thumb = ensureThumbnail(photoFile);
+            thumbs.put("thumbs/" + thumb.getName());
         }
         object.put("files", files);
+        object.put("thumbnails", thumbs);
         object.put("photo_count", photoFiles.size());
         object.put("created_at", System.currentTimeMillis());
         object.put("created_at_text", new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(new Date()));
@@ -290,11 +380,64 @@ final class DatasetStore {
         object.put("research_quality", research.optString("research_quality"));
         object.put("research_quality_score", research.optInt("research_quality_score"));
         object.put("research_note", research.optString("research_note"));
+        object.put("feature_summary", features.summary());
         double[] values = features.toArray();
         for (int i = 0; i < DurianFeatures.NAMES.length; i++) {
             object.put(DurianFeatures.NAMES[i], values[i]);
         }
         return object;
+    }
+
+    private File ensureThumbnail(File photoFile) throws Exception {
+        File output = thumbnailFileFor(photoFile);
+        if (output.exists() && output.lastModified() >= photoFile.lastModified()) {
+            return output;
+        }
+        thumbsDir.mkdirs();
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(photoFile.getAbsolutePath(), bounds);
+        int sampleSize = 1;
+        int maxSide = Math.max(bounds.outWidth, bounds.outHeight);
+        while (maxSide / sampleSize > 360) {
+            sampleSize *= 2;
+        }
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inSampleSize = sampleSize;
+        Bitmap bitmap = BitmapFactory.decodeFile(photoFile.getAbsolutePath(), options);
+        if (bitmap == null) {
+            return photoFile;
+        }
+        try (FileOutputStream out = new FileOutputStream(output, false)) {
+            bitmap.compress(Bitmap.CompressFormat.JPEG, 78, out);
+        } finally {
+            bitmap.recycle();
+        }
+        return output;
+    }
+
+    private File thumbnailFileFor(File photoFile) {
+        return new File(thumbsDir, photoFile.getName());
+    }
+
+    private List<File> thumbnailsFor(JSONObject row, List<File> photos) {
+        List<File> thumbs = new ArrayList<>();
+        JSONArray array = row.optJSONArray("thumbnails");
+        if (array != null) {
+            for (int i = 0; i < array.length(); i++) {
+                String value = array.optString(i, "");
+                if (!value.isEmpty()) {
+                    File thumb = new File(thumbsDir, new File(value).getName());
+                    thumbs.add(thumb.exists() ? thumb : photos.get(Math.min(i, photos.size() - 1)));
+                }
+            }
+        }
+        if (thumbs.isEmpty()) {
+            for (File photo : photos) {
+                thumbs.add(thumbnailFileFor(photo).exists() ? thumbnailFileFor(photo) : photo);
+            }
+        }
+        return thumbs;
     }
 
     private List<File> photosFor(JSONObject row) {
@@ -323,6 +466,20 @@ final class DatasetStore {
             String value = row.optString("file", "");
             if (!value.isEmpty()) {
                 names.add(new File(value).getName());
+            }
+        }
+        return names;
+    }
+
+    private List<String> thumbnailNames(JSONObject row) {
+        List<String> names = new ArrayList<>();
+        JSONArray array = row.optJSONArray("thumbnails");
+        if (array != null) {
+            for (int i = 0; i < array.length(); i++) {
+                String value = array.optString(i, "");
+                if (!value.isEmpty()) {
+                    names.add(new File(value).getName());
+                }
             }
         }
         return names;
